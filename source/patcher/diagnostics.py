@@ -80,6 +80,18 @@ def _inspect_binary(component, path, scanner, cache):
     component["installed"] = os.path.isfile(path)
     policy = official.inspect(path)
     if policy is not None:
+        if component["id"] == "agy" and policy.get("profile") == "cli" and not policy["verified"]:
+            key = (os.path.normcase(os.path.realpath(path)), scanner)
+            if key not in cache:
+                cache[key] = scanner(path, strict=True)[0]
+            if cache[key] in ("unpatched", "partial", "patched"):
+                component["prediction_route"] = "official"
+                component["file_status"] = cache[key]
+                _state(component, cache[key])
+                component["can_apply"] = cache[key] in ("unpatched", "partial")
+                if cache[key] != "patched":
+                    component["reason"] = "Штатный CLI обновился; требуется повторное снятие локальных eligibility-проверок."
+                return
         component["prediction_route"] = "official"
         component["file_status"] = "official" if policy["verified"] else "changed"
         _state(component, "not_applicable" if policy["verified"] else "unsupported")

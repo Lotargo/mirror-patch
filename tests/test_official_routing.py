@@ -109,3 +109,15 @@ class OfficialRoutingTests(unittest.TestCase):
             official.marker_path(target).write_text('{"schema_version":999}')
             self.assertFalse(official.inspect(target)["verified"])
             self.assertEqual(desktop_helper.native_info(target, "hub"), ("modified", False))
+
+    def test_updated_official_cli_is_eligible_for_native_gate_repatch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "agy.exe"
+            target.write_bytes(b"old patched cli")
+            official.record(target, "cli")
+            target.write_bytes(b"new official cli update")
+            component = diagnostics._component("agy", "Antigravity CLI (standalone)")
+            diagnostics._inspect_binary(component, str(target), lambda _p, strict=True: ("unpatched", None), {})
+            self.assertEqual(component["prediction_route"], "official")
+            self.assertEqual(component["status"], "unpatched")
+            self.assertTrue(component["can_apply"])

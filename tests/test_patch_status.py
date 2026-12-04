@@ -102,17 +102,21 @@ class GateStatusTests(Fixture):
             "48c7400816000000488d15e4f1a900"
             "4889104889c3488d05e700fa07c9c3e838c3fdff4885c07532"
         )
+        backend_elig = bytes.fromhex(
+            "4885c90f8411223344807908000f85112233444889c890e811223344"
+        )
         printmode_patched = patched_bytes(printmode, agy.CLI_PRINTMODE_GATE_X64)
         sendmsg_patched = patched_bytes(sendmsg, agy.CLI_SENDMSG_GATE_X64)
+        backend_patched = patched_bytes(backend_elig, agy.CLI_BACKEND_ELIGIBILITY_GATE_X64)
 
-        unpatched = self.write("agy-unpatched.bin", CLI_ORIGINAL + printmode + sendmsg)
-        partial = self.write("agy-partial.bin", CLI_PATCHED + printmode + sendmsg)
-        patched = self.write("agy-patched.bin", CLI_PATCHED + printmode_patched + sendmsg_patched)
+        unpatched = self.write("agy-unpatched.bin", CLI_ORIGINAL + printmode + sendmsg + backend_elig)
+        partial = self.write("agy-partial.bin", CLI_PATCHED + printmode + sendmsg + backend_elig)
+        patched = self.write("agy-patched.bin", CLI_PATCHED + printmode_patched + sendmsg_patched + backend_patched)
         self.assertEqual(agy.get_status(unpatched)[0], "unpatched")
         self.assertEqual(agy.get_status(partial)[0], "partial")
         self.assertEqual(agy.get_status(patched)[0], "patched")
 
-        target = self.write("agy.exe", CLI_ORIGINAL + printmode + sendmsg)
+        target = self.write("agy.exe", CLI_ORIGINAL + printmode + sendmsg + backend_elig)
         with unattended():
             agy.do_patch_agy(target)
         self.assertEqual(agy.get_status(target)[0], "patched")

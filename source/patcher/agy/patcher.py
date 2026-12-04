@@ -216,10 +216,22 @@ CLI_SENDMSG_GATE_X64 = Gate(
     desc="send message eligibility check off (x64)",
 )
 
+# x64 (1.5.9+): ServerBackend background eligibility check (rcx instead of rax).
+# Repeating `test rcx, rcx; nop` keeps ZF=0 so `jne` always takes the eligible
+# branch before `IneligibilityFromResult` is called or EligibilityError is stored.
+CLI_BACKEND_ELIGIBILITY_GATE_X64 = Gate(
+    rb"\x48\x85\xc9\x0f\x84....\x80\x79\x08\x00\x0f\x85....\x48\x89\xc8\x90?\xe8",
+    rb"\x48\x85\xc9\x0f\x84....\x48\x85\xc9\x90\x0f\x85....\x48\x89\xc8\x90?\xe8",
+    b"\x48\x85\xc9\x90",
+    offset=9,
+    desc="backend eligibility check off (x64)",
+)
+
 ALL_GATES = [
     (CLI_GATE, "eligibility screen off"),
     (OptionalGate(CLI_PRINTMODE_GATE_X64), "printmode eligibility check off"),
     (OptionalGate(CLI_SENDMSG_GATE_X64), "send message eligibility check off"),
+    (OptionalGate(CLI_BACKEND_ELIGIBILITY_GATE_X64), "backend eligibility check off"),
 ]
 
 

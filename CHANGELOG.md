@@ -1,5 +1,15 @@
 # Изменения
 
+## 1.6.2 — 2026-12-04
+
+- Добавлен четвёртый x64-гейт `CLI_BACKEND_ELIGIBILITY_GATE_X64` (проверка
+  `ServerBackend` через `rcx`), устраняющий `Error: Eligibility check failed:`
+  в `agy usage` и других подкомандах, читающих `AuthStatus.EligibilityError`.
+- Исправлена диагностика `agy` CLI после автообновления при наличии
+  `*.official-routing.json`: `autopatch` / `check_patch.ps1` теперь видят
+  обновившийся нативный бинарник и повторно снимают eligibility-гейты без
+  возврата `aicode`.
+
 ## 1.6.1 — 2026-12-04
 
 - Исправлен штатный патч Antigravity CLI (`agy`): добавлены x64-гейты для
