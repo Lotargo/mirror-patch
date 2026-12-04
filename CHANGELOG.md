@@ -1,5 +1,15 @@
 # Изменения
 
+## 1.6.1 — 2026-12-04
+
+- Исправлен штатный патч Antigravity CLI (`agy`): добавлены x64-гейты для
+  `printmode.waitForEligibility` и `store.(*Manager).waitForEligibility`,
+  снимающие локальную блокировку `Eligibility check failed:` без перевода CLI
+  на `aicode.googleapis.com`.
+- При патчинге `agy` с уже сохранённым маркером штатного маршрута
+  (`*.official-routing.json`) его SHA-256 автоматически обновляется, чтобы
+  Desktop Helper и `autopatch` не предлагали вернуть AICode-лаунчер.
+
 ## 1.6.0 — 2026-11-24
 
 - Откат AICode-совместимости выбирает штатную маршрутизацию. Проверенный маркер

@@ -92,6 +92,31 @@ class GateStatusTests(Fixture):
             self.assertEqual(agy.get_status(path)[0], "partial")
             self.assertEqual(len(gates[0][0].resolve_all(b"ONE0---TWO0")), 2)
 
+    def test_native_cli_wait_for_eligibility_gates(self):
+        printmode = bytes.fromhex(
+            "488b842408020000488b9c2470030000488b8c2408030000"
+            "e84c1d00004885c00f8451010000"
+            "48899c244803000048898424e0010000b810000000488d1d"
+        )
+        sendmsg = bytes.fromhex(
+            "48c7400816000000488d15e4f1a900"
+            "4889104889c3488d05e700fa07c9c3e838c3fdff4885c07532"
+        )
+        printmode_patched = patched_bytes(printmode, agy.CLI_PRINTMODE_GATE_X64)
+        sendmsg_patched = patched_bytes(sendmsg, agy.CLI_SENDMSG_GATE_X64)
+
+        unpatched = self.write("agy-unpatched.bin", CLI_ORIGINAL + printmode + sendmsg)
+        partial = self.write("agy-partial.bin", CLI_PATCHED + printmode + sendmsg)
+        patched = self.write("agy-patched.bin", CLI_PATCHED + printmode_patched + sendmsg_patched)
+        self.assertEqual(agy.get_status(unpatched)[0], "unpatched")
+        self.assertEqual(agy.get_status(partial)[0], "partial")
+        self.assertEqual(agy.get_status(patched)[0], "patched")
+
+        target = self.write("agy.exe", CLI_ORIGINAL + printmode + sendmsg)
+        with unattended():
+            agy.do_patch_agy(target)
+        self.assertEqual(agy.get_status(target)[0], "patched")
+
     def test_mixed_manager_occurrences_are_partial(self):
         path = self.write("manager.bin", MANAGER_ORIGINAL + b"\0" * 32 + MANAGER_PATCHED)
         self.assertEqual(manager.get_status(path)[0], "partial")

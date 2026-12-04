@@ -102,6 +102,19 @@ class MultiGate:
         return matches
 
 
+class OptionalGate:
+    """Gate that applies whenever its signature exists in the target binary."""
+
+    def __init__(self, gate):
+        self.gate = gate
+
+    def resolve_all(self, data):
+        try:
+            return self.gate.resolve_all(data)
+        except LookupError:
+            return []
+
+
 # ---------------------------------------------------------------------------
 # Gate 1: CLI eligibility screen (единственный гейт начальной проверки).
 # x64:
@@ -175,8 +188,38 @@ CLI_GATE = MultiGate(
     desc="eligibility screen off",
 )
 
+# x64 (1.4.5+ / 1.5.9+): CLI printmode.run -> waitForEligibility check.
+# Replacing `test rax, rax` (48 85 c0) with `xor rax, rax` (48 31 c0) makes
+# `je resume` always take the eligible path regardless of jump displacement.
+CLI_PRINTMODE_GATE_X64 = Gate(
+    rb"\x48\x8b\x84\x24....\x48\x8b\x9c\x24....\x48\x8b\x8c\x24...."
+    rb"\xe8....\x48\x85\xc0\x0f\x84...."
+    rb"\x48\x89\x9c\x24....\x48\x89\x84\x24....\xb8\x10\x00\x00\x00\x48\x8d\x1d",
+    rb"\x48\x8b\x84\x24....\x48\x8b\x9c\x24....\x48\x8b\x8c\x24...."
+    rb"\xe8....\x48\x31\xc0\x0f\x84...."
+    rb"\x48\x89\x9c\x24....\x48\x89\x84\x24....\xb8\x10\x00\x00\x00\x48\x8d\x1d",
+    b"\x48\x31\xc0",
+    offset=29,
+    desc="printmode eligibility check off (x64)",
+)
+
+# x64 (1.4.5+ / 1.5.9+): store.(*Manager).SendUserMessage -> waitForEligibility check.
+# Replacing `test rax, rax` (48 85 c0) with `xor rax, rax` (48 31 c0) prevents
+# `jne` from taking the eligibility error return.
+CLI_SENDMSG_GATE_X64 = Gate(
+    rb"\x48\xc7\x40\x08\x16\x00\x00\x00\x48\x8d\x15...."
+    rb"\x48\x89\x10\x48\x89\xc3\x48\x8d\x05....\xc9\xc3\xe8....\x48\x85\xc0\x75.",
+    rb"\x48\xc7\x40\x08\x16\x00\x00\x00\x48\x8d\x15...."
+    rb"\x48\x89\x10\x48\x89\xc3\x48\x8d\x05....\xc9\xc3\xe8....\x48\x31\xc0\x75.",
+    b"\x48\x31\xc0",
+    offset=35,
+    desc="send message eligibility check off (x64)",
+)
+
 ALL_GATES = [
     (CLI_GATE, "eligibility screen off"),
+    (OptionalGate(CLI_PRINTMODE_GATE_X64), "printmode eligibility check off"),
+    (OptionalGate(CLI_SENDMSG_GATE_X64), "send message eligibility check off"),
 ]
 
 
@@ -467,6 +510,10 @@ def do_patch_agy(path):
         return
 
     hash_after = file_hash(path)
+    from patcher.agy import official
+    policy = official.inspect(path)
+    if policy is not None and policy.get("profile") in ("manager", "hub", "cli"):
+        official.record(path, policy["profile"])
     resign_macos_bundle(path)
     resign_macos_binary(path)
     if os.name == "posix":
@@ -541,6 +588,10 @@ def do_restore_agy(path):
         return
 
     hash_after = file_hash(path)
+    from patcher.agy import official
+    policy = official.inspect(path)
+    if policy is not None and policy.get("profile") in ("manager", "hub", "cli"):
+        official.record(path, policy["profile"])
     resign_macos_bundle(path)
     resign_macos_binary(path)
     if os.name == "posix":
