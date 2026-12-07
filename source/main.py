@@ -18,6 +18,7 @@ if __name__ == "__main__":
         print("MirrorPatch: Antigravity personal AICode compatibility and diagnostics")
         print("  --version                         Print patcher version")
         print("  --check --json                    Inspect installed components")
+        print("  --watch                           Run background watcher for auto-repatch after updates")
         print("  --hub-auth-status --json          Read running Hub authentication status")
         print("  --agy-aicode install|status|restore --profile cli|hub|manager|ide --target PATH")
         print("  --source PATH                     Optional audited native source executable")
@@ -27,7 +28,7 @@ if __name__ == "__main__":
         from patcher.agy.aicode import main as aicode_main
         sys.exit(aicode_main(sys.argv[1:]))
 
-    if any(flag in sys.argv for flag in ("--check", "--status", "--check-and-patch", "--auto", "--hub-auth-status")):
+    if any(flag in sys.argv for flag in ("--check", "--status", "--check-and-patch", "--auto", "--watch", "--hub-auth-status")):
         from autopatch import run_command
         sys.exit(run_command(sys.argv[1:]))
 

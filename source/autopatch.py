@@ -15,15 +15,39 @@ from patcher.vscode.patcher import do_patch_vscode
 from patcher.utils.runtime import unattended
 
 
+MAX_LOG_BYTES = 1024 * 1024
+
+
 def log(message):
     formatted = f"[{datetime.datetime.now():%Y-%m-%d %H:%M:%S}] {message}"
     print(formatted, file=sys.stderr)
     try:
         path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "autopatch.log")
+        if os.path.exists(path) and os.path.getsize(path) >= MAX_LOG_BYTES:
+            rotated = path + ".1"
+            try:
+                os.replace(path, rotated)
+            except OSError:
+                pass
         with open(path, "a", encoding="utf-8") as f:
             f.write(formatted + "\n")
     except OSError:
         pass
+
+
+def _is_verified_after_patch(component, expected_path):
+    if component is None:
+        return False
+    if (os.path.normcase(os.path.realpath(component["path"] or ""))
+            != os.path.normcase(os.path.realpath(expected_path))):
+        return False
+    if component["status"] == "patched":
+        return True
+    return (
+        component["status"] == "not_applicable"
+        and component.get("file_status") == "official"
+        and component.get("prediction_route") == "official"
+    )
 
 
 def _read_status():
@@ -64,9 +88,7 @@ def run_autopatch(auto_confirm=False):
     indexed = {component["id"]: component for component in final["components"]}
     for action in actions:
         component = indexed.get(action["id"])
-        verified = (component is not None and component["status"] == "patched"
-                    and os.path.normcase(os.path.realpath(component["path"] or ""))
-                    == os.path.normcase(os.path.realpath(action["path"])))
+        verified = _is_verified_after_patch(component, action["path"])
         action["status"] = "applied" if verified and not action["error"] else "failed"
         if not verified and not action["error"]:
             action["error"] = "Post-write verification did not confirm the local patch"
@@ -89,6 +111,8 @@ def run_command(argv=None):
     modes.add_argument("--check", "--status", dest="check", action="store_true")
     modes.add_argument("--check-and-patch", action="store_true")
     modes.add_argument("--auto", action="store_true")
+    modes.add_argument("--watch", action="store_true",
+                       help="Run background watcher that auto-repatches updated binaries")
     modes.add_argument("--hub-auth-status", action="store_true",
                        help="Read GetAuthStatus from a running local Hub without changing auth")
     parser.add_argument("--json", action="store_true")
@@ -97,9 +121,28 @@ def run_command(argv=None):
     parser.add_argument("--hub-pid", type=int, help="Select a running Hub if several exist")
     parser.add_argument("--force", action="store_true",
                         help="Re-verify all targets; never overwrite an already patched file")
+    parser.add_argument("--interval", type=float, default=3.0,
+                        help="Watch poll interval in seconds (default: 3.0)")
+    parser.add_argument("--debounce", type=float, default=3.0,
+                        help="Seconds to wait for file writes to settle before patching (default: 3.0)")
+    parser.add_argument("--retry-interval", type=float, default=20.0,
+                        help="Seconds between retries when a target file is locked (default: 20.0)")
+    parser.add_argument("--recheck-interval", type=float, default=1800.0,
+                        help="Seconds between periodic target re-discovery checks (default: 1800.0)")
+    parser.add_argument("--no-notify", action="store_true",
+                        help="Disable Windows toast notifications in --watch mode")
     args = parser.parse_args(argv)
     if not 1 <= args.repeat <= 10:
         parser.error("--repeat must be between 1 and 10")
+    if args.watch:
+        from watcher import run_watcher
+        return run_watcher(
+            interval=args.interval,
+            debounce=args.debounce,
+            retry_interval=args.retry_interval,
+            recheck_interval=args.recheck_interval,
+            notify=not args.no_notify,
+        )
     if args.hub_auth_status:
         from patcher.hub.probe import exit_code, print_report, probe_running_hub
         result = probe_running_hub(repeat=args.repeat, pid=args.hub_pid)
