@@ -36,16 +36,50 @@ from patcher.status import combine_states
 BAK_EXT = ".agybak"
 
 
+def detect_binary_arch(data):
+    """Return 'x64' or 'arm64' for single-architecture PE/ELF/Mach-O headers, else None."""
+    n = len(data)
+    if n < 64:
+        return None
+    if data[:2] == b"MZ":
+        e_lfanew = int.from_bytes(data[60:64], "little")
+        if 0 <= e_lfanew <= n - 6 and data[e_lfanew:e_lfanew + 4] == b"PE\x00\x00":
+            machine = int.from_bytes(data[e_lfanew + 4:e_lfanew + 6], "little")
+            if machine == 0x8664:
+                return "x64"
+            if machine == 0xAA64:
+                return "arm64"
+        return None
+    if data[:4] == b"\x7fELF" and n >= 20:
+        endian = "little" if data[5] == 1 else "big" if data[5] == 2 else None
+        if endian:
+            e_machine = int.from_bytes(data[18:20], endian)
+            if e_machine == 0x3E:
+                return "x64"
+            if e_machine == 0xB7:
+                return "arm64"
+        return None
+    if data[:4] in (b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf"):
+        endian = "little" if data[:4] == b"\xcf\xfa\xed\xfe" else "big"
+        cputype = int.from_bytes(data[4:8], endian)
+        if cputype == 0x01000007:
+            return "x64"
+        if cputype == 0x0100000C:
+            return "arm64"
+    return None
+
+
 # ----------------------------------------------------------------------- Gate --
 # Байт-сигнатурный патчинг машинного кода Go-бинаря agy/agy.exe.
 # Сигнатуры используют re.S, чтобы '.' захватывала также displacement-байт 0x0a.
 class Gate:
-    def __init__(self, sig, patched, fix, offset=0, desc=""):
+    def __init__(self, sig, patched, fix, offset=0, desc="", arch=None):
         self.sig = re.compile(sig, re.S)
         self.patched = re.compile(patched, re.S)
         self.fix = fix
         self.offset = offset
         self.desc = desc
+        self.arch = arch
 
     def find(self, data):
         """('patched'|'unpatched'|'partial', [file offsets to write at]).
@@ -90,9 +124,13 @@ class MultiGate:
     def resolve_all(self, data):
         """All matching sub-gates as [(kind, [write-offsets], concrete-gate)].
         LookupError, если ни одна сигнатура не подошла (неизвестный билд)."""
+        arch = detect_binary_arch(data)
+        candidates = [g for g in self.gates if arch is None or g.arch is None or g.arch == arch]
+        if not candidates:
+            candidates = list(self.gates)
         matches = []
         err = None
-        for g in self.gates:
+        for g in candidates:
             try:
                 matches.append(g.resolve(data))
             except LookupError as e:
@@ -109,6 +147,10 @@ class OptionalGate:
         self.gate = gate
 
     def resolve_all(self, data):
+        arch = detect_binary_arch(data)
+        gate_arch = getattr(self.gate, "arch", None)
+        if arch is not None and gate_arch is not None and gate_arch != arch:
+            return []
         try:
             return self.gate.resolve_all(data)
         except LookupError:
@@ -128,6 +170,7 @@ CLI_GATE_X64 = Gate(
     b"\x48\x85\xc0\x90",
     offset=9,
     desc="eligibility screen off (x64)",
+    arch="x64",
 )
 # arm64:
 #   cbnz x1,error ; cbz x0,eligible ; ldrb w1,[x0,#8] ; tbnz w1,#0,eligible
@@ -146,6 +189,7 @@ CLI_GATE_ARM64 = Gate(
     b"\x21\x00\x80\x52",
     offset=8,
     desc="eligibility screen off (arm64)",
+    arch="arm64",
 )
 # arm64 (CLI 1.2.7+): проверка перекомпилирована — внешний cbnz исчез,
 # флаг читается в w4, а за tbnz идёт ldp вместо bl+spills:
@@ -163,6 +207,7 @@ CLI_GATE_ARM64_W4 = Gate(
     b"\x24\x00\x80\x52",
     offset=4,
     desc="eligibility screen off (arm64, w4)",
+    arch="arm64",
 )
 # arm64 (CLI 1.2.7+, инлайн-проверка в функции экрана) — главный гейт экрана,
 # без него экран "Eligibility check failed:" выживает даже с пропатченным w4:
@@ -178,6 +223,7 @@ CLI_GATE_ARM64_W2 = Gate(
     b"\x22\x00\x80\x52",
     offset=8,
     desc="eligibility screen off (arm64, w2)",
+    arch="arm64",
 )
 
 CLI_GATE = MultiGate(
@@ -201,6 +247,7 @@ CLI_PRINTMODE_GATE_X64 = Gate(
     b"\x48\x31\xc0",
     offset=29,
     desc="printmode eligibility check off (x64)",
+    arch="x64",
 )
 
 # x64 (1.4.5+ / 1.5.9+): store.(*Manager).SendUserMessage -> waitForEligibility check.
@@ -214,6 +261,7 @@ CLI_SENDMSG_GATE_X64 = Gate(
     b"\x48\x31\xc0",
     offset=35,
     desc="send message eligibility check off (x64)",
+    arch="x64",
 )
 
 # x64 (1.5.9+): ServerBackend background eligibility check (rcx instead of rax).
@@ -225,6 +273,7 @@ CLI_BACKEND_ELIGIBILITY_GATE_X64 = Gate(
     b"\x48\x85\xc9\x90",
     offset=9,
     desc="backend eligibility check off (x64)",
+    arch="x64",
 )
 
 ALL_GATES = [

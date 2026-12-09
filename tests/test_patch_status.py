@@ -121,6 +121,38 @@ class GateStatusTests(Fixture):
             agy.do_patch_agy(target)
         self.assertEqual(agy.get_status(target)[0], "patched")
 
+    def test_detect_binary_arch_and_skips_mismatched_arch_gates(self):
+        pe_x64 = bytearray(128)
+        pe_x64[0:2] = b"MZ"
+        pe_x64[60:64] = (64).to_bytes(4, "little")
+        pe_x64[64:68] = b"PE\x00\x00"
+        pe_x64[68:70] = (0x8664).to_bytes(2, "little")
+        self.assertEqual(agy.detect_binary_arch(bytes(pe_x64)), "x64")
+
+        pe_arm64 = bytearray(pe_x64)
+        pe_arm64[68:70] = (0xAA64).to_bytes(2, "little")
+        self.assertEqual(agy.detect_binary_arch(bytes(pe_arm64)), "arm64")
+
+        elf_x64 = bytearray(64)
+        elf_x64[0:6] = b"\x7fELF\x02\x01"
+        elf_x64[18:20] = (0x3E).to_bytes(2, "little")
+        self.assertEqual(agy.detect_binary_arch(bytes(elf_x64)), "x64")
+
+        macho_arm64 = bytearray(64)
+        macho_arm64[0:4] = b"\xcf\xfa\xed\xfe"
+        macho_arm64[4:8] = (0x0100000C).to_bytes(4, "little")
+        self.assertEqual(agy.detect_binary_arch(bytes(macho_arm64)), "arm64")
+
+        self.assertIsNone(agy.detect_binary_arch(CLI_ORIGINAL))
+
+        x64_gate = agy.Gate(b"X640", b"X641", b"1", offset=3, arch="x64")
+        arm_gate = agy.Gate(b"ARM0", b"ARM1", b"1", offset=3, arch="arm64")
+        mg = agy.MultiGate(x64_gate, arm_gate)
+        with patch.object(arm_gate, "resolve", side_effect=AssertionError("arm64 gate scanned on x64 PE")):
+            matches = mg.resolve_all(bytes(pe_x64) + b"X640")
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0][0], "unpatched")
+
     def test_mixed_manager_occurrences_are_partial(self):
         path = self.write("manager.bin", MANAGER_ORIGINAL + b"\0" * 32 + MANAGER_PATCHED)
         self.assertEqual(manager.get_status(path)[0], "partial")

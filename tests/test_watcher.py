@@ -141,6 +141,42 @@ class WatcherLoopTests(unittest.TestCase):
         self.assertEqual(calls[0], 2)
         self.assertEqual(len(notifications), 1)
 
+    def test_notifies_and_does_not_retry_when_actionable_targets_applied_with_partial_coverage(self):
+        stats = {r"C:\agy\agy.exe": (100, 1000)}
+
+        def repatch_with_unsupported_hub():
+            stats[r"C:\agy\agy.exe"] = (201, 2000)
+            return {
+                "success": False,
+                "applied_count": 1,
+                "attempted_count": 1,
+                "actions": [{"path": r"C:\agy\agy.exe", "status": "applied", "error": None}],
+                "final_status": {"actionable_count": 0},
+            }
+
+        loop, clock, notifications, logs, calls = self._make_loop(
+            stats,
+            [
+                {"success": False, "applied_count": 0, "attempted_count": 0, "actions": [], "final_status": {"actionable_count": 0}},
+                repatch_with_unsupported_hub,
+            ],
+        )
+
+        loop.startup()
+        self.assertFalse(loop.pending_retry)
+        self.assertEqual(notifications, [])
+
+        stats[r"C:\agy\agy.exe"] = (200, 2000)
+        self.assertEqual(loop.tick(), "changed")
+        self.assertFalse(loop.pending_retry)
+        self.assertEqual(len(notifications), 1)
+        self.assertIn("agy.exe", notifications[0][1])
+        self.assertTrue(any("Auto-repatched successfully: agy.exe" in line for line in logs))
+
+        clock[0] += 30.0
+        self.assertEqual(loop.tick(), "idle")
+        self.assertEqual(calls[0], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

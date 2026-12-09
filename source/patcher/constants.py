@@ -1,4 +1,4 @@
-VERSION = "1.6.3"
+VERSION = "1.6.4"
 PROJECT_NAME = "MirrorPatch"
 PROJECT_REPO = "Lotargo/mirror-patch"
 DONATION_WALLET = "4100 1151 9523 9085"

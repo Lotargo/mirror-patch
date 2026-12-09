@@ -204,21 +204,24 @@ class WatcherLoop:
         applied = result.get("applied_count", 0)
         attempted = result.get("attempted_count", 0)
         success = bool(result.get("success"))
+        actions = result.get("actions", [])
         final_status = result.get("final_status") or {}
         actionable = final_status.get("actionable_count", 0)
+        all_actions_applied = applied > 0 and all(a.get("status") == "applied" for a in actions)
 
-        if applied > 0 and success:
-            names = [os.path.basename(a["path"]) for a in result.get("actions", []) if a.get("status") == "applied"]
+        if applied > 0 and (success or (all_actions_applied and actionable == 0)):
+            names = [os.path.basename(a["path"]) for a in actions if a.get("status") == "applied"]
             summary = ", ".join(names) or "Antigravity"
-            self.log_fn(f"[watch] Auto-repatched successfully: {summary}")
+            suffix = "" if success else " (partial overall coverage)"
+            self.log_fn(f"[watch] Auto-repatched successfully: {summary}{suffix}")
             self.pending_retry = False
             self._last_error_signature = None
             if self.notify:
                 self.notify_fn("MirrorPatch: auto-repatched", f"Updated and repatched: {summary}")
             return True
 
-        if not success and (actionable > 0 or attempted > 0):
-            errors = [a.get("error") or a.get("status") for a in result.get("actions", []) if a.get("status") != "applied"]
+        if not success and (actionable > 0 or any(a.get("status") != "applied" for a in actions)):
+            errors = [a.get("error") or a.get("status") for a in actions if a.get("status") != "applied"]
             sig = "|".join(str(e) for e in errors) or "incomplete"
             if sig != self._last_error_signature:
                 self.log_fn(f"[watch] Patch pending retry (file may be locked or updating): {sig}")
