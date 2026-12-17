@@ -172,6 +172,18 @@ CLI_GATE_X64 = Gate(
     desc="eligibility screen off (x64)",
     arch="x64",
 )
+# x64 (1.5.32+): eligibility checks compiled with rcx instead of rax
+# (checkConsumerPlanEligibility / handleAuthResult.func1):
+#   test rcx,rcx ; je eligible ; cmp byte[rcx+8],0 ; jne eligible
+# Repeating `test rcx, rcx; nop` keeps ZF=0 so `jne` always selects eligible.
+CLI_GATE_X64_RCX = Gate(
+    rb"\x48\x85\xc9\x0f\x84....\x80\x79\x08\x00\x0f\x85....",
+    rb"\x48\x85\xc9\x0f\x84....\x48\x85\xc9\x90\x0f\x85....",
+    b"\x48\x85\xc9\x90",
+    offset=9,
+    desc="eligibility screen off (x64, rcx)",
+    arch="x64",
+)
 # arm64:
 #   cbnz x1,error ; cbz x0,eligible ; ldrb w1,[x0,#8] ; tbnz w1,#0,eligible
 #   bl failure_builder + spills.
@@ -228,6 +240,7 @@ CLI_GATE_ARM64_W2 = Gate(
 
 CLI_GATE = MultiGate(
     CLI_GATE_X64,
+    CLI_GATE_X64_RCX,
     CLI_GATE_ARM64,
     CLI_GATE_ARM64_W2,
     CLI_GATE_ARM64_W4,
@@ -247,6 +260,19 @@ CLI_PRINTMODE_GATE_X64 = Gate(
     b"\x48\x31\xc0",
     offset=29,
     desc="printmode eligibility check off (x64)",
+    arch="x64",
+)
+# x64 (1.5.32+): Go alignment nop (0x90) before `call waitForEligibility`.
+CLI_PRINTMODE_GATE_X64_NOP = Gate(
+    rb"\x48\x8b\x84\x24....\x48\x8b\x9c\x24....\x48\x8b\x8c\x24...."
+    rb"\x90\xe8....\x48\x85\xc0\x0f\x84...."
+    rb"\x48\x89\x9c\x24....\x48\x89\x84\x24....\xb8\x10\x00\x00\x00\x48\x8d\x1d",
+    rb"\x48\x8b\x84\x24....\x48\x8b\x9c\x24....\x48\x8b\x8c\x24...."
+    rb"\x90\xe8....\x48\x31\xc0\x0f\x84...."
+    rb"\x48\x89\x9c\x24....\x48\x89\x84\x24....\xb8\x10\x00\x00\x00\x48\x8d\x1d",
+    b"\x48\x31\xc0",
+    offset=30,
+    desc="printmode eligibility check off (x64, nop)",
     arch="x64",
 )
 
@@ -278,7 +304,16 @@ CLI_BACKEND_ELIGIBILITY_GATE_X64 = Gate(
 
 ALL_GATES = [
     (CLI_GATE, "eligibility screen off"),
-    (OptionalGate(CLI_PRINTMODE_GATE_X64), "printmode eligibility check off"),
+    (
+        OptionalGate(
+            MultiGate(
+                CLI_PRINTMODE_GATE_X64,
+                CLI_PRINTMODE_GATE_X64_NOP,
+                desc="printmode eligibility check off",
+            )
+        ),
+        "printmode eligibility check off",
+    ),
     (OptionalGate(CLI_SENDMSG_GATE_X64), "send message eligibility check off"),
     (OptionalGate(CLI_BACKEND_ELIGIBILITY_GATE_X64), "backend eligibility check off"),
 ]
@@ -460,6 +495,7 @@ def do_patch_agy(path):
 
         # Сканируем в mmap, закрываем ДО записи (zero-copy scan)
         patches = []
+        seen_offsets = set()
         try:
             with _mapped(path) as d:
                 all_patched = True
@@ -477,17 +513,22 @@ def do_patch_agy(path):
                         if kind == "unpatched":
                             all_patched = False
                             for off in offsets:
-                                patches.append((off, g))
+                                if off not in seen_offsets:
+                                    seen_offsets.add(off)
+                                    patches.append((off, g))
                 if all_patched:
                     hint("agy already patched (all gates).")
                     if not confirm_with_captcha("Apply patch anyway?"):
                         return
                     # re-patch: перезаписываем все гейты
                     patches = []
+                    seen_offsets = set()
                     for gate_obj, _ in ALL_GATES:
                         for _kind, offsets, g in gate_obj.resolve_all(d):
                             for off in offsets:
-                                patches.append((off, g))
+                                if off not in seen_offsets:
+                                    seen_offsets.add(off)
+                                    patches.append((off, g))
         except OSError as e:
             err(f"Read error: {e}")
             return

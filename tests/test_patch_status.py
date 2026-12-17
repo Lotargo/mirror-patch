@@ -121,6 +121,26 @@ class GateStatusTests(Fixture):
             agy.do_patch_agy(target)
         self.assertEqual(agy.get_status(target)[0], "patched")
 
+    def test_cli_1532_rcx_and_printmode_nop_gates(self):
+        cli_rcx = bytes.fromhex("48 85 c9 0f 84 eb 02 00 00 80 79 08 00 0f 85 e1 02 00 00")
+        printmode_nop = bytes.fromhex(
+            "488b842408020000488b9c2480030000488b8c2410030000"
+            "90e85b1d00004885c00f8453010000"
+            "48899c245003000048898424e0010000b810000000488d1d"
+        )
+        sendmsg = bytes.fromhex(
+            "48c7400816000000488d15e4f1a900"
+            "4889104889c3488d05e700fa07c9c3e838c3fdff4885c07532"
+        )
+        backend_elig = bytes.fromhex(
+            "4885c90f84d0010000807908000f85c60100004889c8e81a6ef7ff"
+        )
+        target = self.write("agy-1532.exe", cli_rcx + printmode_nop + sendmsg + backend_elig)
+        self.assertEqual(agy.get_status(target)[0], "unpatched")
+        with unattended():
+            agy.do_patch_agy(target)
+        self.assertEqual(agy.get_status(target)[0], "patched")
+
     def test_detect_binary_arch_and_skips_mismatched_arch_gates(self):
         pe_x64 = bytearray(128)
         pe_x64[0:2] = b"MZ"

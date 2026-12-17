@@ -1,5 +1,16 @@
 # Изменения
 
+## 1.6.5 - 2026-12-17
+
+- Обновлены CLI-сигнатуры для `agy` `1.5.32+` в `source/patcher/agy/patcher.py`:
+  - добавлен `CLI_GATE_X64_RCX` в `CLI_GATE` для eligibility-проверок,
+    скомпилированных через `rcx` (`checkConsumerPlanEligibility` и
+    `handleAuthResult.func1`);
+  - добавлен `CLI_PRINTMODE_GATE_X64_NOP` для варианта `printmode.run` с
+    выравнивающим `nop` (`0x90`) перед вызовом `waitForEligibility`;
+  - добавлена дедупликация смещений в `do_patch_agy`, чтобы пересекающиеся
+    сигнатуры не дублировали запись одного и того же адреса.
+
 ## 1.6.4 - 2026-12-10
 
 - Ускорено сканирование CLI-гейтов в `source/patcher/agy/patcher.py`: добавлена
